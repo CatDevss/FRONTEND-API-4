@@ -6,6 +6,10 @@
       density="compact"
     >
       <strong>{{ status }}</strong>
+      <p v-if="ifcCoverage">
+        Registros nas fontes no período: {{ ifcCoverage.records }}. Focos únicos dentro da área:
+        {{ ifcCoverage.inside }}.
+      </p>
       <p v-for="message in messages" :key="message">{{ message }}</p>
       <p v-if="status === 'Disponibilidade não informada'">
         Resultado de uma versão anterior, sem metadados de disponibilidade. Os valores salvos foram
@@ -47,6 +51,14 @@ import { roleNames } from '@/services/environmentalIndicators'
 const props = defineProps<{ result: Record<string, unknown>; areaName?: string }>()
 const status = computed(() => resultAvailability(props.result))
 const repairs = computed(() => resultRepairs(props.result))
+const ifcCoverage = computed(() => {
+  const ifc = props.result.IFC as Record<string, unknown> | undefined
+  if (typeof ifc?.registrosNoPeriodo !== 'number' || typeof ifc.quantidade !== 'number') return null
+  return {
+    records: ifc.registrosNoPeriodo.toLocaleString('pt-BR'),
+    inside: ifc.quantidade.toLocaleString('pt-BR'),
+  }
+})
 const groups = computed(
   () =>
     metricGroups
