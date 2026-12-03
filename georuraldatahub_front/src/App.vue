@@ -68,7 +68,8 @@
                 title="Sair"
                 aria-label="Sair"
                 prepend-icon="mdi-logout"
-                to="/"
+                tag="button"
+                type="button"
                 @click="logout"
               />
             </template>
@@ -106,12 +107,24 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useRoute, useRouter } from 'vue-router'
 import { allowedNavigation, sessionUser, setSessionUser, can } from '@/access/session'
 import { cancelUpload } from '@/composables/uploadLock'
-import { keycloakEnabled, logout as logoutKeycloak } from '@/access/keycloak'
+import {
+  authError,
+  isAuthenticated,
+  keycloakEnabled,
+  logout as logoutKeycloak,
+} from '@/access/keycloak'
 
 function logout() {
-  if (keycloakEnabled) return void logoutKeycloak()
-  if (import.meta.env.DEV) selectPreviewUser(null)
-  setSessionUser(null)
+  if (keycloakEnabled) {
+    void logoutKeycloak().catch(() => {
+      authError.value =
+        'Não foi possível encerrar a sessão no Keycloak. Recarregue a página e tente sair novamente.'
+    })
+  } else {
+    if (import.meta.env.DEV) selectPreviewUser(null)
+    setSessionUser(null)
+  }
+  void router.replace({ name: 'login' })
 }
 
 const workspace = useWorkspaceStore()
@@ -123,8 +136,13 @@ watch(
     cancelUpload()
     clearIngestionProgress()
     workspace.reset()
-    if (route.meta.permission && !can(route.meta.permission))
-      void router.replace(allowedNavigation()[0]?.to ?? '/access-required')
+    if (route.meta.permission && !can(route.meta.permission)) {
+      const destination =
+        !sessionUser.value && !isAuthenticated()
+          ? { name: 'login' }
+          : (allowedNavigation()[0]?.to ?? { name: 'access-required' })
+      void router.replace(destination)
+    }
   },
 )
 // A prévia de cargo só aparece em desenvolvimento e sem o login do Keycloak.

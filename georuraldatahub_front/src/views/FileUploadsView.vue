@@ -76,8 +76,7 @@
         density="compact"
         class="quarantine-error stage-error"
         role="alert"
-        >Não foi possível conferir as ocorrências de quarentena. {{ quarantinesError }} Use
-        Atualizar para tentar novamente.</v-alert
+        >{{ quarantinesError }} Use Atualizar para tentar novamente.</v-alert
       >
       <div class="stage-summary">
         <button
@@ -131,8 +130,11 @@
       <v-alert v-if="loadError" type="error" variant="tonal" class="library-error" role="alert">{{
         loadError
       }}</v-alert>
+      <v-alert v-if="downloadError" type="error" variant="tonal" class="library-error" role="alert">
+        {{ downloadError }}
+      </v-alert>
       <v-progress-linear
-        v-if="loading"
+        v-if="loading && filteredFiles.length"
         indeterminate
         color="primary"
         height="2"
@@ -147,7 +149,7 @@
             <th>Fluxo atual / Quarentena</th>
             <th>Recebido em</th>
             <th>SHA-256</th>
-            <th class="text-right">Consultas</th>
+            <th class="text-right">Ações</th>
           </tr>
         </thead>
         <tbody>
@@ -206,6 +208,17 @@
             <td>
               <div class="file-actions">
                 <v-btn
+                  v-if="can('files.download')"
+                  variant="outlined"
+                  size="small"
+                  prepend-icon="mdi-download-outline"
+                  :loading="downloadingId === file.id"
+                  :disabled="downloadingId !== null"
+                  :aria-label="`Baixar original de ${file.name}`"
+                  @click="downloadOriginal(file)"
+                  >Baixar original</v-btn
+                >
+                <v-btn
                   variant="tonal"
                   color="primary"
                   size="small"
@@ -248,7 +261,7 @@
                 ? 'Nenhum arquivo está na etapa selecionada com esta busca.'
                 : 'Tente outro nome, fonte, formato ou hash.'
               : loadError
-                ? 'Confira a mensagem da API e tente atualizar a listagem.'
+                ? 'Use Atualizar para tentar novamente.'
                 : 'Os arquivos enviados ou coletados aparecem aqui, mesmo antes de fazerem parte de um conjunto.'
           }}
         </p>
@@ -365,9 +378,10 @@
 import { onDeactivated } from 'vue'
 import { usePageRefresh } from '@/composables/pageData'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { can } from '@/access/session'
+import { can, currentUserId } from '@/access/session'
 import axios from 'axios'
 import ValidationResult from '@/components/ValidationResult.vue'
+import { download } from '@/services/environmentalReport'
 import { isLegacyValidatedStage, resolveLegacyFlow, type LegacyFlow } from '@/services/fileStages'
 import {
   quarantineClosed,
@@ -385,6 +399,39 @@ import {
   type FileStage,
   type VersionStatus,
 } from '@/services/contracts'
+
+const downloadingId = ref<number | null>(null)
+const downloadError = ref('')
+let downloadRequest: AbortController | undefined
+
+async function downloadOriginal(file: IngestedFile) {
+  const actor = currentUserId.value
+  if (!can('files.download') || downloadingId.value !== null) return
+  const request = new AbortController()
+  downloadRequest = request
+  downloadingId.value = file.id
+  downloadError.value = ''
+  try {
+    const { data } = await axios.get<Blob>(`/arquivos/${file.id}/download`, {
+      responseType: 'blob',
+      signal: request.signal,
+    })
+    if (!request.signal.aborted && currentUserId.value === actor && can('files.download')) {
+      download(data, file.name || `arquivo-${file.id}`)
+    }
+  } catch (error) {
+    if (request.signal.aborted || currentUserId.value !== actor) return
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined
+    if (status === 404) downloadError.value = 'O arquivo original não está disponível no bucket.'
+    else if (status === 403)
+      downloadError.value = 'Seu perfil não tem permissão para baixar este arquivo.'
+    else downloadError.value = apiError(error, 'Não foi possível baixar o arquivo original.')
+  } finally {
+    downloadRequest = undefined
+    downloadingId.value = null
+  }
+}
+
 const metadataDialog = ref(false),
   metadataLoading = ref(false),
   metadataError = ref('')
@@ -559,17 +606,9 @@ async function loadQuarantines(current: number) {
   }
 }
 
-async function fetchAll() {
-  if (loading.value) return
-  const current = ++epoch
-  loading.value = true
-  loadError.value = ''
+async function loadCatalog(current: number) {
   try {
-    const [{ data }] = await Promise.all([
-      axios.get<Source[]>('/fontes'),
-      loadStages(current),
-      loadQuarantines(current),
-    ])
+    const { data } = await axios.get<Source[]>('/fontes')
     if (current !== epoch) return
     const results = await Promise.allSettled(
       data.map(async (source) => {
@@ -591,13 +630,31 @@ async function fetchAll() {
           a.name.localeCompare(b.name, 'pt-BR') ||
           a.id - b.id,
       )
-    loadError.value = results
-      .flatMap((r, i) =>
-        r.status === 'rejected' ? [`${data[i]?.name}: ${apiError(r.reason)}`] : [],
-      )
-      .join(' ')
+    const errorsByMessage = new Map<string, string[]>()
+    results.forEach((result, index) => {
+      if (result.status !== 'rejected') return
+      const message = apiError(result.reason)
+      const names = errorsByMessage.get(message) ?? []
+      const source = data[index]
+      if (source) names.push(source.name)
+      errorsByMessage.set(message, names)
+    })
+    loadError.value = Array.from(
+      errorsByMessage,
+      ([message, names]) => `${names.join(', ')}: ${message}`,
+    ).join(' ')
   } catch (e) {
     if (current === epoch) loadError.value = apiError(e)
+  }
+}
+
+async function fetchAll() {
+  if (loading.value) return
+  const current = ++epoch
+  loading.value = true
+  loadError.value = ''
+  try {
+    await Promise.all([loadCatalog(current), loadStages(current), loadQuarantines(current)])
   } finally {
     if (current === epoch) loading.value = false
   }
@@ -746,6 +803,7 @@ function fileIcon(format: string | null) {
 }
 onMounted(fetchAll)
 onBeforeUnmount(() => {
+  downloadRequest?.abort()
   ++epoch
   ++reportEpoch
   ++metadataEpoch

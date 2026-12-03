@@ -15,6 +15,18 @@ export const routes = [
     component: () => import('../views/AccessRequiredView.vue'),
   },
   {
+    path: '/auditoria',
+    name: 'audit',
+    component: () => import('../views/AuditView.vue'),
+    meta: { permission: 'audit.read' as const },
+  },
+  {
+    path: '/bucket',
+    name: 'bucket',
+    component: () => import('../views/BucketView.vue'),
+    meta: { permission: 'bucket.delete' as const },
+  },
+  {
     path: '/home',
     name: 'home',
     component: () => import('../views/HomeView.vue'),

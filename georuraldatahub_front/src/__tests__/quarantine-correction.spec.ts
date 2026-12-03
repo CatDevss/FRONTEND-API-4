@@ -353,8 +353,22 @@ describe('QuarantineCorrectionDialog', () => {
     expect(text()).not.toContain('correção em rascunho')
   })
 
+  it('validates a replacement for a non-object JSON record as JSON', async () => {
+    mountDialog({
+      fileName: 'municipios.json',
+      report: reportOpenWith([rejected(0, ['INVALID_RECORD_STRUCTURE'], '42')]),
+    })
+    await flushPromises()
+    expect(text()).toContain('O registro precisa ser um objeto JSON.')
+    await typeInto('article[data-record-index="0"] textarea', '{"nome":"Paraná"}')
+    expect(text()).not.toContain('O registro precisa ser um objeto JSON.')
+  })
+
   it('lets the operator edit CSV rows as text without JSON validation', async () => {
-    mountDialog({ report: reportOpenWith([rejected(0, ['INVALID_COLUMN_COUNT'], '"a","b"')]) })
+    mountDialog({
+      fileName: 'municipios.csv',
+      report: reportOpenWith([rejected(0, ['INVALID_COLUMN_COUNT'], '"a","b"')]),
+    })
     await flushPromises()
     const selector = 'article[data-record-index="0"] textarea'
     expect(document.body.querySelector<HTMLTextAreaElement>(selector)!.value).toBe('"a","b"')

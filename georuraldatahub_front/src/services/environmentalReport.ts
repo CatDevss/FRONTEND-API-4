@@ -236,7 +236,7 @@ function qualityRows(result: Record<string, unknown>): ReportRow[] {
   return rows
 }
 
-export function reportCsv(rows: ReportRow[]): string {
+export function reportCsv(rows: readonly (readonly (string | number)[])[]): string {
   return (
     '\uFEFF' +
     rows

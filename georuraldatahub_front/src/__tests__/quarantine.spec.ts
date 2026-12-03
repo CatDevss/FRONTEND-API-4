@@ -326,8 +326,8 @@ describe('BE-05 quarantine', () => {
     )
   })
 
-  it('keeps another person’s record, resolved records and auditor access read-only', async () => {
-    const { w } = await setup('/quarantine', 'AUDITOR')
+  it('keeps another person’s record, resolved records and analyst access read-only', async () => {
+    const { w } = await setup('/quarantine', 'ANALISTA')
     expect(button(w, 'Assumir correção')).toBeUndefined()
     await select(w, 2)
     expect(w.text()).toContain('Esta correção está com outra pessoa.')
@@ -541,7 +541,7 @@ describe('BE-05 quarantine', () => {
   it('opens the correction dialog after claiming and can reopen it without reloading the report', async () => {
     serveRichReport()
     const { w } = await setup()
-    expect(button(w, 'Corrigir registros')).toBeUndefined()
+    expect(button(w, 'Corrigir e reavaliar')).toBeUndefined()
     await claim(w)
     expect(axios.post).toHaveBeenCalledExactlyOnceWith('/quarentenas/1/assumir', { userId: 7 })
     expect(
@@ -557,7 +557,7 @@ describe('BE-05 quarantine', () => {
     close.click()
     await flushPromises()
     expect(w.findComponent(QuarantineCorrectionDialog).props('modelValue')).toBe(false)
-    await button(w, 'Corrigir registros').trigger('click')
+    await button(w, 'Corrigir e reavaliar').trigger('click')
     await flushPromises()
     expect(w.findComponent(QuarantineCorrectionDialog).props('modelValue')).toBe(true)
     expect(
@@ -565,17 +565,46 @@ describe('BE-05 quarantine', () => {
     ).toHaveLength(1)
   })
 
+  it('keeps a failed review open and closes the quarantine after approval', async () => {
+    serveRichReport()
+    const { w } = await setup()
+    await claim(w)
+    const dialog = w.findComponent(QuarantineCorrectionDialog)
+    const corrections = { 0: '"Ana","20"' }
+    vi.mocked(axios.post).mockRejectedValueOnce({
+      response: { status: 422, data: 'O arquivo ainda contém erros.' },
+    })
+    dialog.vm.$emit('review', corrections, null)
+    await flushPromises()
+    expect(dialog.props('modelValue')).toBe(true)
+    expect(dialog.props('reviewError')).toBe('O arquivo ainda contém erros.')
+    expect(axios.post).toHaveBeenCalledWith('/quarentenas/1/reavaliar', { userId: 7, corrections })
+
+    Object.assign(records[0]!, {
+      status: 'RESOLVIDA',
+      treatment: 'Arquivo corrigido #105.',
+      dateResolution: '2026-10-24T13:00:00',
+    })
+    vi.mocked(axios.post).mockResolvedValueOnce({
+      data: { quarantine: records[0], approvedFileId: 105 },
+    })
+    dialog.vm.$emit('review', corrections, null)
+    await flushPromises()
+    expect(dialog.props('modelValue')).toBe(false)
+    expect(w.text()).toContain('Arquivo #105 disponível em Arquivos.')
+  })
+
   it('does not offer corrections to read-only profiles or to other people’s analyses', async () => {
     serveRichReport()
-    const auditor = await setup('/quarantine', 'AUDITOR')
-    expect(button(auditor.w, 'Corrigir registros')).toBeUndefined()
-    await select(auditor.w, 2)
-    expect(button(auditor.w, 'Corrigir registros')).toBeUndefined()
+    const analyst = await setup('/quarantine', 'ANALISTA')
+    expect(button(analyst.w, 'Corrigir e reavaliar')).toBeUndefined()
+    await select(analyst.w, 2)
+    expect(button(analyst.w, 'Corrigir e reavaliar')).toBeUndefined()
     cleanups.forEach((cleanup) => cleanup())
     cleanups = []
     const operator = await setup()
     await select(operator.w, 2)
-    expect(button(operator.w, 'Corrigir registros')).toBeUndefined()
+    expect(button(operator.w, 'Corrigir e reavaliar')).toBeUndefined()
     expect(document.body.textContent).not.toContain('Registros para corrigir')
   })
 })
