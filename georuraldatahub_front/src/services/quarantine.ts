@@ -134,11 +134,13 @@ export function recordCorrection(entry: { recordIndex: number; errors: string[] 
   }
 }
 /** Registros GeoJSON/JSON chegam como objeto; CSV chega como uma linha de valores entre aspas. */
-export function editorKind(rawContent: string): 'json' | 'text' {
+export function editorKind(rawContent: string, fileName?: string | null): 'json' | 'text' {
+  if (/\.(json|geojson)$/i.test(fileName ?? '')) return 'json'
+  if (/\.csv$/i.test(fileName ?? '')) return 'text'
   return rawContent.trim().startsWith('{') ? 'json' : 'text'
 }
-export function initialDraft(rawContent: string): string {
-  if (editorKind(rawContent) === 'json') {
+export function initialDraft(rawContent: string, fileName?: string | null): string {
+  if (editorKind(rawContent, fileName) === 'json') {
     try {
       return JSON.stringify(JSON.parse(rawContent), null, 2)
     } catch {
@@ -147,9 +149,9 @@ export function initialDraft(rawContent: string): string {
   }
   return rawContent
 }
-export function draftError(draft: string, rawContent: string): string {
+export function draftError(draft: string, rawContent: string, fileName?: string | null): string {
   if (!draft.trim()) return 'A correção não pode ficar vazia.'
-  if (editorKind(rawContent) === 'text') return ''
+  if (editorKind(rawContent, fileName) === 'text') return ''
   try {
     const value: unknown = JSON.parse(draft)
     return value !== null && typeof value === 'object' && !Array.isArray(value)

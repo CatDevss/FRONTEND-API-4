@@ -103,8 +103,8 @@
       ><v-list-item
         v-for="layer in rows"
         :key="layer.id"
-        :title="layer.name"
-        :subtitle="`${layer.dataset} · ${layer.source} · ${geometrySummary(layer)} · ${layer.features} feições`"
+        :title="layer.name?.trim() || layer.file || `Camada #${layer.id}`"
+        :subtitle="layerSubtitle(layer)"
         prepend-icon="mdi-layers-outline"
         @click="details(layer.id)"
         ><template #append><v-icon icon="mdi-chevron-right" /></template></v-list-item
@@ -421,6 +421,16 @@ function geometrySummary(layer: Layer) {
   return layer.geometry === 'MIXED' && layer.features > 0 && layer.polygons === layer.features
     ? 'Polígonos e multipolígonos'
     : geometryLabel(layer.geometry)
+}
+function layerSubtitle(layer: Layer) {
+  return [
+    layer.name?.trim() && layer.file !== layer.name ? layer.file : '',
+    `#${layer.id}`,
+    layer.dataset,
+    layer.source,
+    geometrySummary(layer),
+    `${layer.features} feições`,
+  ].filter(Boolean).join(' · ')
 }
 const cache = new Map<number, Layer>()
 function cacheLayers(items: Layer[]) {

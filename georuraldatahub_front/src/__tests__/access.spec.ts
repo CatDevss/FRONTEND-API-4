@@ -15,13 +15,17 @@ const assume = (userType: Role) =>
   setSessionUser({ id: 17, name: 'Usuário de teste', userType, userStatus: 1 })
 describe('role permissions and login integration boundary', () => {
   it.each(roles)(
-    '%s can consult quarantine, while only OPERADOR prepares corrections in the UI',
+    '%s can consult quarantine if operational, and only OPERADOR prepares corrections',
     (role) => {
       assume(role)
-      expect(can('quarantine.read')).toBe(true)
+      expect(can('quarantine.read')).toBe(role !== 'AUDITOR')
       expect(can('quarantine.manage')).toBe(role === 'OPERADOR')
-      expect(allowedNavigation().some((entry) => entry.to === '/quarantine')).toBe(true)
-      expect(checkRouteAccess('quarantine.read')).toBe(true)
+      expect(allowedNavigation().some((entry) => entry.to === '/quarantine')).toBe(
+        role !== 'AUDITOR',
+      )
+      expect(checkRouteAccess('quarantine.read')).toEqual(
+        role === 'AUDITOR' ? { name: 'access-required' } : true,
+      )
     },
   )
   it.each(roles)('%s can only execute ingestion when it is OPERADOR', (role) => {
@@ -37,13 +41,27 @@ describe('role permissions and login integration boundary', () => {
     expect(roleCan(role, 'dictionaries.manage')).toBe(role === 'GESTOR')
     expect(roleCan(role, 'dictionaries.generate')).toBe(role === 'GESTOR' || role === 'OPERADOR')
   })
-  it.each(['ANALISTA', 'AUDITOR'] as const)('%s has read-only data access', (role) => {
-    assume(role)
+  it('allows Auditor only in audit and Manager to delete bucket objects', () => {
+    assume('AUDITOR')
+    expect(allowedNavigation().map((entry) => entry.to)).toEqual(['/auditoria'])
+    expect(can('audit.read')).toBe(true)
+    expect(can('files.read')).toBe(false)
+    expect(can('bucket.delete')).toBe(false)
+    assume('GESTOR')
+    expect(can('audit.read')).toBe(false)
+    expect(can('bucket.delete')).toBe(true)
+  })
+  it('allows Analyst to read operational data', () => {
+    assume('ANALISTA')
     expect(can('files.read')).toBe(true)
     expect(can('datasets.read')).toBe(true)
     expect(can('map.read')).toBe(true)
     expect(can('datasets.manage')).toBe(false)
     expect(can('dictionaries.manage')).toBe(false)
+  })
+  it.each(roles)('allows original file downloads only for operational data roles (%s)', (role) => {
+    expect(roleCan(role, 'files.download')).toBe(['GESTOR', 'OPERADOR', 'ANALISTA'].includes(role))
+    expect(roleCan(role, 'files.publish')).toBe(['GESTOR', 'ANALISTA'].includes(role))
   })
   it('does not provide an implicit user or let an invalid/inactive role through', () => {
     setSessionUser(null)

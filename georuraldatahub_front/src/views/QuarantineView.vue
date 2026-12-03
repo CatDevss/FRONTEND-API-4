@@ -336,7 +336,7 @@
                   prepend-icon="mdi-file-document-alert-outline"
                   :disabled="busy"
                   @click="openCorrection"
-                  >Corrigir registros</v-btn
+                  >Corrigir e reavaliar</v-btn
                 ><v-btn
                   variant="outlined"
                   :disabled="busy || !!observationError || !dirty"
@@ -431,7 +431,10 @@
       :report="report"
       :loading="reportLoading"
       :error="reportError"
+      :reviewing="busy"
+      :review-error="reviewError"
       @retry="fetchReport"
+      @review="review"
     />
   </div>
 </template>
@@ -470,6 +473,8 @@ const {
   actionMessage,
   confirmResolve,
   correctionOpen,
+  reviewError,
+  review,
   reportOpen,
   reportLoading,
   reportError,

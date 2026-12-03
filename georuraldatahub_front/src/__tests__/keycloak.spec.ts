@@ -170,6 +170,38 @@ describe('login com Keycloak', () => {
     expect(kc.logout).toHaveBeenCalledWith({ redirectUri: window.location.origin + '/' })
   })
 
+  it('mantém a rota de login enquanto o Keycloak ainda está encerrando a sessão', async () => {
+    kc.authenticated = true
+    let finishLogout!: () => void
+    kc.logout.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishLogout = resolve
+        }),
+    )
+    const auth = await import('@/access/keycloak')
+    const session = await import('@/access/session')
+    await auth.initAuth()
+    const { default: router } = await import('@/router')
+    await router.push('/sources')
+
+    const ending = auth.logout()
+    expect(kc.authenticated).toBe(true)
+    expect(auth.isAuthenticated()).toBe(false)
+    expect(session.sessionUser.value).toBeNull()
+    await router.replace('/')
+    expect(router.currentRoute.value.name).toBe('login')
+    await router.push('/sources')
+    expect(router.currentRoute.value.name).toBe('login')
+
+    const config = (await interceptors.request[0]!({ headers: {} })) as {
+      headers: Record<string, string>
+    }
+    expect(config.headers.Authorization).toBeUndefined()
+    finishLogout()
+    await ending
+  })
+
   it('Keycloak que não responde não deixa a página em branco: libera a tela com o erro', async () => {
     vi.useFakeTimers()
     try {

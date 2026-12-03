@@ -26,19 +26,24 @@ export function setSessionUser(value: IngestionUser | null) {
 }
 export const sessionUser = readonly(user)
 export const currentUserId = computed(() => user.value?.id ?? null)
-const readers: readonly Role[] = ['ADMIN', 'GESTOR', 'OPERADOR', 'ANALISTA', 'AUDITOR']
+const readers: readonly Role[] = ['ADMIN', 'GESTOR', 'OPERADOR', 'ANALISTA']
+const dataReaders = ['GESTOR', 'OPERADOR', 'ANALISTA'] as const
 export const permissionRoles = {
   'files.read': readers,
+  'files.download': dataReaders,
+  'files.publish': ['GESTOR', 'ANALISTA'],
+  'bucket.delete': ['GESTOR'],
+  'audit.read': ['AUDITOR'],
   'sources.read': readers,
   'sources.create': ['GESTOR'],
   'sources.update': ['GESTOR', 'OPERADOR', 'ANALISTA'],
-  'dictionaries.read': ['GESTOR', 'OPERADOR', 'ANALISTA', 'AUDITOR'],
+  'dictionaries.read': dataReaders,
   'dictionaries.manage': ['GESTOR'],
   'dictionaries.generate': ['GESTOR', 'OPERADOR'],
-  'datasets.read': ['GESTOR', 'OPERADOR', 'ANALISTA', 'AUDITOR'],
+  'datasets.read': dataReaders,
   'datasets.manage': ['OPERADOR'],
   'reports.delete': ['ADMIN', 'GESTOR', 'OPERADOR', 'ANALISTA'],
-  'map.read': ['GESTOR', 'OPERADOR', 'ANALISTA', 'AUDITOR'],
+  'map.read': dataReaders,
   'ingestion.run': ['OPERADOR'],
   'quarantine.read': readers,
   'quarantine.manage': ['OPERADOR'],
@@ -51,6 +56,12 @@ export function can(permission: Permission): boolean {
   return roleCan(user.value?.userType, permission)
 }
 export const navigation = [
+  {
+    title: 'Auditoria',
+    icon: 'mdi-clipboard-text-search-outline',
+    to: '/auditoria',
+    permission: 'audit.read',
+  },
   { title: 'Workspace geográfico', icon: 'mdi-map-outline', to: '/home', permission: 'map.read' },
   {
     title: 'Nova ingestão',
@@ -63,6 +74,12 @@ export const navigation = [
     icon: 'mdi-file-check-outline',
     to: '/file-uploads',
     permission: 'files.read',
+  },
+  {
+    title: 'Bucket',
+    icon: 'mdi-bucket-outline',
+    to: '/bucket',
+    permission: 'bucket.delete',
   },
   {
     title: 'Quarentena',
