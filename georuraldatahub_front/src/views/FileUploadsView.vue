@@ -208,6 +208,13 @@
             <td>
               <div class="file-actions">
                 <v-btn
+                  v-if="can('files.publish') && stages[file.id]?.status === 'TRATADA' && stages[file.id]?.location?.startsWith('tratada/')"
+                  size="small" color="success" variant="tonal"
+                  :disabled="loading || publishing !== null"
+                  :loading="publishing === file.id"
+                  @click="publishFile(file)"
+                >Aprovar e publicar</v-btn>
+                <v-btn
                   v-if="can('files.download')"
                   variant="outlined"
                   size="small"
@@ -401,6 +408,22 @@ import {
 } from '@/services/contracts'
 
 const downloadingId = ref<number | null>(null)
+const publishing = ref<number | null>(null)
+async function publishFile(file: IngestedFile) {
+  const stage = stages.value[file.id]
+  if (!can('files.publish') || publishing.value !== null || stage?.status !== 'TRATADA') return
+  if (!window.confirm(`Aprovar e publicar a versão ${stage.versionNumber} de ${file.name} (#${file.id}) no catálogo interno? A decisão ficará na auditoria.`)) return
+  publishing.value = file.id
+  try {
+    await axios.post(`/arquivos/${file.id}/versoes/${stage.versionNumber}/publicar`)
+    stageFilter.value = 'PUBLICADA'
+    await fetchAll()
+  } catch (error) {
+    window.alert(apiError(error, 'Não foi possível confirmar a publicação. Atualize a lista.'))
+  } finally {
+    publishing.value = null
+  }
+}
 const downloadError = ref('')
 let downloadRequest: AbortController | undefined
 

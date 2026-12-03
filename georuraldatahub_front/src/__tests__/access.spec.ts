@@ -61,6 +61,7 @@ describe('role permissions and login integration boundary', () => {
   })
   it.each(roles)('allows original file downloads only for operational data roles (%s)', (role) => {
     expect(roleCan(role, 'files.download')).toBe(['GESTOR', 'OPERADOR', 'ANALISTA'].includes(role))
+    expect(roleCan(role, 'files.publish')).toBe(['GESTOR', 'ANALISTA'].includes(role))
   })
   it('does not provide an implicit user or let an invalid/inactive role through', () => {
     setSessionUser(null)

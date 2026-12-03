@@ -31,6 +31,7 @@ const dataReaders = ['GESTOR', 'OPERADOR', 'ANALISTA'] as const
 export const permissionRoles = {
   'files.read': readers,
   'files.download': dataReaders,
+  'files.publish': ['GESTOR', 'ANALISTA'],
   'bucket.delete': ['GESTOR'],
   'audit.read': ['AUDITOR'],
   'sources.read': readers,
