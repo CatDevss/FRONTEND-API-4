@@ -35,6 +35,7 @@ export function useQuarantine() {
   const confirmResolve = ref(false)
   let resolution: { id: number; userId: number; treatment: string } | null = null
   const correctionOpen = ref(false)
+  const reviewError = ref('')
   const reportOpen = ref(false),
     reportLoading = ref(false),
     reportError = ref('')
@@ -68,7 +69,7 @@ export function useQuarantine() {
   const canEdit = computed(
     () => writable.value && detail.value?.responsibleId === currentUserId.value,
   )
-  const canCorrect = computed(() => canEdit.value && !!detail.value?.validationReportUrl)
+  const canCorrect = computed(() => canEdit.value && !!detail.value?.fileId)
   const observationError = computed(() => treatmentError(treatment.value))
   const dirty = computed(() => treatment.value !== (detail.value?.treatment ?? ''))
 
@@ -159,6 +160,7 @@ export function useQuarantine() {
     confirmResolve.value = false
     resolution = null
     correctionOpen.value = false
+    reviewError.value = ''
     clearReport()
   }
   async function select(id: number) {
@@ -269,7 +271,45 @@ export function useQuarantine() {
   async function openCorrection() {
     if (!canCorrect.value || detailLoading.value) return
     correctionOpen.value = true
+    reviewError.value = ''
     if (!report.value && !reportLoading.value) await fetchReport()
+  }
+  async function review(corrections: Record<number, string>, replacement: File | null) {
+    const id = detail.value?.id
+    const userId = currentUserId.value
+    if (!canCorrect.value || busy.value || id === undefined || userId === null) return
+    busy.value = true
+    reviewError.value = ''
+    actionError.value = ''
+    actionMessage.value = ''
+    try {
+      const url = `/quarentenas/${id}/reavaliar`
+      let body: FormData | { userId: number; corrections: Record<number, string> }
+      if (replacement) {
+        body = new FormData()
+        body.append('userId', String(userId))
+        body.append('file', replacement)
+      } else {
+        body = { userId, corrections }
+      }
+      const { data } = await axios.post<{ quarantine: QuarantineRecord; approvedFileId: number }>(
+        url,
+        body,
+      )
+      if (!alive || selectedId.value !== id || currentUserId.value !== userId) return
+      ++detailEpoch
+      detail.value = data.quarantine
+      treatment.value = data.quarantine.treatment ?? ''
+      actionMessage.value = `Revalidação aprovada. Arquivo #${data.approvedFileId} disponível em Arquivos.`
+      correctionOpen.value = false
+      await loadList()
+    } catch (error) {
+      if (alive && selectedId.value === id && currentUserId.value === userId) {
+        reviewError.value = apiError(error, 'Não foi possível reavaliar o arquivo.')
+      }
+    } finally {
+      if (alive) busy.value = false
+    }
   }
   function clearFileFilter() {
     if (!busy.value) void router.replace({ query: { ...route.query, fileId: undefined } })
@@ -320,6 +360,8 @@ export function useQuarantine() {
     actionMessage,
     confirmResolve,
     correctionOpen,
+    reviewError,
+    review,
     reportOpen,
     reportLoading,
     reportError,

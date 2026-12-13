@@ -1,6 +1,6 @@
 <template>
   <RouterView v-slot="{ Component, route }" :key="`${sessionUser?.id}-${sessionUser?.userType}`">
-    <KeepAlive :include="pages" :max="7">
+    <KeepAlive :include="pages" :max="pages.length">
       <component
         :is="Component"
         :key="route.name ?? route.path"
@@ -21,5 +21,7 @@ const pages = [
   'QuarantineView',
   'SourcesView',
   'DatasetsView',
+  'AuditView',
+  'BucketView',
 ]
 </script>

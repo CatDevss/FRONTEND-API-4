@@ -31,12 +31,13 @@ export interface CurrentUser {
 }
 
 let keycloak: Keycloak | null = null
+let locallySignedOut = false
 
 /** Renova o token quando faltar menos que isso (segundos). */
 const MIN_VALIDITY = 30
 
 export function isAuthenticated(): boolean {
-  return !!keycloak?.authenticated
+  return !locallySignedOut && !!keycloak?.authenticated
 }
 
 /** Inicia o Keycloak sem forçar o login; a tela de login chama `login()`. */
@@ -48,7 +49,10 @@ export async function initAuth(): Promise<void> {
     clientId: import.meta.env.VITE_KEYCLOAK_CLIENT_ID,
   })
   keycloak.onTokenExpired = () => {
-    void keycloak?.updateToken(MIN_VALIDITY).catch(() => login())
+    if (!isAuthenticated()) return
+    void keycloak?.updateToken(MIN_VALIDITY).catch(() => {
+      if (!locallySignedOut) return login()
+    })
   }
   axios.interceptors.request.use(addToken)
   axios.interceptors.response.use(undefined, onUnauthorized)
@@ -100,6 +104,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 export async function loadCurrentUser(): Promise<void> {
   try {
     const { data } = await axios.get<CurrentUser>('/usuarios/me')
+    if (locallySignedOut) return
     setSessionUser(
       data.userType
         ? { id: data.id, name: data.name, userType: data.userType, userStatus: 1 }
@@ -109,6 +114,7 @@ export async function loadCurrentUser(): Promise<void> {
       ? ''
       : 'Seu usuário não possui um cargo no GeoRural DataHub. Procure o administrador.'
   } catch (e) {
+    if (locallySignedOut) return
     setSessionUser(null)
     authError.value = apiError(e, 'Não foi possível carregar o seu usuário.')
   }
@@ -121,26 +127,28 @@ export function login(redirectPath = '/'): Promise<void> {
 }
 
 export function logout(): Promise<void> {
+  if (locallySignedOut) return Promise.resolve()
+  locallySignedOut = true
   setSessionUser(null)
   if (!keycloak) return Promise.resolve()
   return keycloak.logout({ redirectUri: window.location.origin + '/' })
 }
 
 async function addToken(config: InternalAxiosRequestConfig): Promise<InternalAxiosRequestConfig> {
-  if (keycloak?.authenticated) {
+  if (keycloak && isAuthenticated()) {
     try {
       await keycloak.updateToken(MIN_VALIDITY)
     } catch {
-      await login(window.location.pathname)
+      if (!locallySignedOut) await login(window.location.pathname)
       return Promise.reject(new Error('Sessão expirada. Faça login novamente.'))
     }
-    config.headers.Authorization = `Bearer ${keycloak.token}`
+    if (isAuthenticated()) config.headers.Authorization = `Bearer ${keycloak.token}`
   }
   return config
 }
 
 function onUnauthorized(error: unknown) {
-  if (axios.isAxiosError(error) && error.response?.status === 401 && keycloak?.authenticated)
+  if (axios.isAxiosError(error) && error.response?.status === 401 && isAuthenticated())
     void login(window.location.pathname)
   return Promise.reject(error)
 }

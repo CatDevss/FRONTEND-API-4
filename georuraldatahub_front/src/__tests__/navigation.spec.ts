@@ -51,6 +51,7 @@ async function setup() {
       { path: '/', component: page('LoginView') },
       { path: '/sources', component: page('SourcesView'), meta: { permission: 'sources.read' } },
       { path: '/datasets', component: page('DatasetsView'), meta: { permission: 'datasets.read' } },
+      { path: '/bucket', component: page('BucketView'), meta: { permission: 'bucket.delete' } },
       { path: '/quarantine', component: Quarantine },
     ],
   })
@@ -95,6 +96,20 @@ describe('page navigation and cached data', () => {
     expect(router.currentRoute.value.fullPath).toBe('/sources?source=2')
     expect(root.find('input').element).toHaveProperty('value', 'filtro')
     expect(mounted.mock.calls.filter(([name]) => name === 'SourcesView')).toHaveLength(1)
+  })
+  it('preserves the Bucket search when navigating away and back', async () => {
+    assume(7, 'GESTOR')
+    const { root, router, mounted, refresh } = await setup()
+    await router.push('/bucket')
+    await flushPromises()
+    await root.find('input').setValue('vegetacao')
+    await router.push('/sources')
+    await router.push('/bucket')
+    await flushPromises()
+
+    expect(root.find('input').element).toHaveProperty('value', 'vegetacao')
+    expect(mounted.mock.calls.filter(([name]) => name === 'BucketView')).toHaveLength(1)
+    expect(refresh).not.toHaveBeenCalledWith('BucketView')
   })
   it('refreshes on return after successful writes without losing the page state', async () => {
     const { root, router, mounted, refresh } = await setup()

@@ -6,9 +6,11 @@ import FileUploads from '@/views/FileUploadsView.vue'
 import ValidationResult from '@/components/ValidationResult.vue'
 import { setSessionUser } from '@/access/session'
 import type { ValidationReport } from '@/services/contracts'
+import { download } from '@/services/environmentalReport'
 
 enableAutoUnmount(afterEach)
 vi.mock('axios', () => ({ default: { get: vi.fn(), isAxiosError: () => true } }))
+vi.mock('@/services/environmentalReport', () => ({ download: vi.fn() }))
 const Container = defineComponent({
   props: ['title'],
   template: '<section><h2 v-if="title">{{ title }}</h2><slot /></section>',
@@ -113,6 +115,52 @@ async function setup() {
 const rows = (wrapper: Awaited<ReturnType<typeof setup>>) => wrapper.findAll('tr.file-row')
 
 describe('file library with one unified search', () => {
+  it('lists catalog files before the independent stage request finishes', async () => {
+    let finishStages!: (value: { data: [] }) => void
+    const stageRequest = new Promise<{ data: [] }>((resolve) => {
+      finishStages = resolve
+    })
+    vi.mocked(axios.get).mockImplementation(async (path) =>
+      path === '/arquivos/etapas' ? stageRequest : response(path),
+    )
+    const wrapper = await setup()
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(wrapper.find('.library-loading').exists()).toBe(false)
+    finishStages({ data: [] })
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Carregando arquivos"]').exists()).toBe(false)
+  })
+
+  it('groups the same error returned by multiple sources', async () => {
+    vi.mocked(axios.get).mockImplementation(async (path) => {
+      if (/^\/fontes\/\d+\/arquivos$/.test(path))
+        throw { response: { data: 'Serviço indisponível.' } }
+      return response(path)
+    })
+    const wrapper = await setup()
+    expect(wrapper.find('.library-error').text()).toBe(
+      'Órgão Municipal, INPE: Serviço indisponível.',
+    )
+  })
+  it('downloads the original using its catalog ID for operational profiles', async () => {
+    const payload = new Blob(['arquivo'])
+    vi.mocked(axios.get).mockImplementation(async (path) =>
+      path === '/arquivos/101/download' ? { data: payload } : response(path),
+    )
+    const wrapper = await setup()
+    await rows(wrapper)[0]!
+      .get('button[aria-label="Baixar original de municipios.geojson"]')
+      .trigger('click')
+    await flushPromises()
+    expect(axios.get).toHaveBeenCalledWith(
+      '/arquivos/101/download',
+      expect.objectContaining({ responseType: 'blob' }),
+    )
+    expect(download).toHaveBeenCalledWith(payload, 'municipios.geojson')
+    setSessionUser({ id: 8, name: 'Administrador', userType: 'ADMIN', userStatus: 1 })
+    await flushPromises()
+    expect(wrapper.find('[aria-label^="Baixar original"]').exists()).toBe(false)
+  })
   it('searches files, sources, formats and hashes in one bar, ignoring accents and case', async () => {
     const wrapper = await setup()
     expect(wrapper.findAll('input[type="search"]')).toHaveLength(1)

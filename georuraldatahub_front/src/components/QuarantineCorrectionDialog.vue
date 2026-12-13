@@ -3,15 +3,16 @@
     :model-value="modelValue"
     max-width="1100"
     scrollable
+    :persistent="reviewing"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <v-card title="Registros para corrigir" :subtitle="fileName || 'Arquivo não vinculado'">
       <v-card-text>
         <v-alert type="info" variant="tonal" density="compact" class="mb-4">
           Corrija no campo de cada registro o que for dado do operador, como geometria, tipo ou
-          valor ausente. Campos que não existem no dicionário precisam ser incluídos pelo gestor. O
-          relatório original continua preservado. Por enquanto as correções ficam apenas neste
-          popup; o envio para reavaliação será liberado na próxima etapa.
+          valor ausente. Quando o gestor ajustar o dicionário, você pode reavaliar o arquivo
+          original. Para erros de estrutura, envie o arquivo corrigido. A reavaliação valida o
+          arquivo inteiro com o dicionário mais recente da fonte.
         </v-alert>
         <v-progress-linear
           v-if="loading"
@@ -88,18 +89,21 @@
               </ul>
               <p class="field-label">Conteúdo original (preservado)</p>
               <pre class="raw-content">{{ entry.rawContent }}</pre>
-              <template v-if="correction(entry).editable">
+              <template v-if="correction(entry).editable && inlineSupported">
                 <v-textarea
                   :model-value="draftOf(entry)"
+                  :disabled="reviewing || !!replacement"
                   label="Correção do registro"
                   variant="outlined"
                   density="compact"
                   rows="4"
                   auto-grow
                   max-rows="14"
-                  :error-messages="draftError(draftOf(entry), entry.rawContent) || undefined"
+                  :error-messages="
+                    draftError(draftOf(entry), entry.rawContent, fileName) || undefined
+                  "
                   :hint="
-                    editorKind(entry.rawContent) === 'json'
+                    editorKind(entry.rawContent, fileName) === 'json'
                       ? 'Edite a geometria e as propriedades deste registro.'
                       : 'Linha CSV: valores entre aspas, na ordem das colunas do arquivo.'
                   "
@@ -110,14 +114,20 @@
                 <v-btn
                   size="small"
                   variant="text"
-                  :disabled="!changed(entry)"
+                  :disabled="!changed(entry) || reviewing || !!replacement"
                   @click="restore(entry)"
                   >Restaurar original</v-btn
                 >
               </template>
-              <p v-else class="text-body-2 text-medium-emphasis mt-2">
+              <p
+                v-else-if="!correction(entry).editable"
+                class="text-body-2 text-medium-emphasis mt-2"
+              >
                 Este registro depende de ajuste no dicionário. Depois que o gestor incluir o campo,
                 ele poderá ser reavaliado.
+              </p>
+              <p v-else class="text-body-2 text-medium-emphasis mt-2">
+                Envie um arquivo corrigido para reavaliar este formato.
               </p>
             </article>
             <v-pagination
@@ -135,13 +145,34 @@
         <p v-else-if="!loading && !error">
           Relatório indisponível. Não presuma aprovação dos dados.
         </p>
+        <v-alert v-if="reviewError" type="error" variant="tonal" class="mt-4">{{
+          reviewError
+        }}</v-alert>
+        <v-file-input
+          v-model="replacement"
+          label="Arquivo corrigido (opcional)"
+          density="compact"
+          variant="outlined"
+          :disabled="reviewing"
+          class="mt-4"
+          hide-details
+        />
       </v-card-text>
       <v-card-actions>
         <span v-if="changedCount" class="draft-count" role="status"
           >{{ changedCount }}
           {{ changedCount === 1 ? 'correção em rascunho' : 'correções em rascunho' }}</span
         >
-        <v-spacer /><v-btn @click="emit('update:modelValue', false)">Fechar</v-btn>
+        <v-spacer />
+        <v-btn :disabled="reviewing" @click="emit('update:modelValue', false)">Fechar</v-btn>
+        <v-btn
+          color="primary"
+          variant="flat"
+          :loading="reviewing"
+          :disabled="reviewing || (!replacement && (!inlineSupported || loading || invalidDrafts))"
+          @click="submit"
+          >Reavaliar</v-btn
+        >
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -168,8 +199,16 @@ const props = defineProps<{
   report: ValidationReport | null
   loading: boolean
   error: string
+  reviewing?: boolean
+  reviewError?: string
 }>()
-const emit = defineEmits<{ 'update:modelValue': [value: boolean]; retry: [] }>()
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+  retry: []
+  review: [corrections: Record<number, string>, replacement: File | null]
+}>()
+const replacement = ref<File | null>(null)
+const inlineSupported = computed(() => /\.(csv|json|geojson)$/i.test(props.fileName ?? ''))
 const perPage = 10
 const page = ref(1)
 // Rascunhos por índice de registro; ficam só na memória e não alteram o relatório original.
@@ -182,10 +221,28 @@ const pageItems = computed(() =>
 const parse = parseValidationError
 const correction = recordCorrection
 const draftOf = (entry: RejectedRecord) =>
-  drafts.value[entry.recordIndex] ?? initialDraft(entry.rawContent)
+  drafts.value[entry.recordIndex] ?? initialDraft(entry.rawContent, props.fileName)
 const changed = (entry: RejectedRecord) =>
-  correction(entry).editable && draftOf(entry) !== initialDraft(entry.rawContent)
-const changedCount = computed(() => targets.value.rejected.filter(changed).length)
+  correction(entry).editable && draftOf(entry) !== initialDraft(entry.rawContent, props.fileName)
+const changedEntries = computed(() => targets.value.rejected.filter(changed))
+const changedCount = computed(() => changedEntries.value.length)
+const invalidDrafts = computed(() =>
+  changedEntries.value.some(
+    (entry) => !!draftError(draftOf(entry), entry.rawContent, props.fileName),
+  ),
+)
+function submit() {
+  const corrections = Object.fromEntries(
+    changedEntries.value.map((entry) => [entry.recordIndex, draftOf(entry)]),
+  )
+  emit('review', corrections, replacement.value)
+}
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (!open) replacement.value = null
+  },
+)
 function setDraft(entry: RejectedRecord, value: string) {
   drafts.value = { ...drafts.value, [entry.recordIndex]: value ?? '' }
 }

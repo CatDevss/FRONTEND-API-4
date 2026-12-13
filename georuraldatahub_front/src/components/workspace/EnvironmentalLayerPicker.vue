@@ -1,5 +1,7 @@
 <template>
   <v-autocomplete
+    variant="outlined"
+    :menu-props="{ contentClass: 'environmental-menu' }"
     :model-value="modelValue"
     :items="options"
     item-title="label"
@@ -19,7 +21,7 @@
     <template #item="{ props: itemProps, item }"
       ><v-list-item
         v-bind="itemProps"
-        :title="item.name"
+        :title="item.displayName"
         :subtitle="`${item.dataset} · ${item.source} · ${item.features} feições`"
     /></template>
     <template #append-item
@@ -82,7 +84,10 @@ const options = computed(() => {
   }
   return [...merged.values()]
     .filter((l) => !props.originalsOnly || !l.composed)
-    .map((l) => ({ ...l, label: `${l.name} · ${l.source}` }))
+    .map((l) => {
+      const displayName = l.name?.trim() || l.file || `Camada #${l.id}`
+      return { ...l, displayName, label: `${displayName} · ${l.source}` }
+    })
 })
 let epoch = 0,
   timer: ReturnType<typeof setTimeout> | undefined
